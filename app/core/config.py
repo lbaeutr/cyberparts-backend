@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "CyberParts API"
     API_PREFIX: str = "/api"
     ENVIRONMENT: Literal["development", "production", "test"] = "development"
+    LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = True
 
     DATABASE_URL: str = "postgresql+psycopg://cyberparts:cyberparts@127.0.0.1:5432/cyberparts"
 
