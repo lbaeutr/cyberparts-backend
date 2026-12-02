@@ -1,6 +1,17 @@
 from sqlalchemy.exc import OperationalError
 
 
+def test_root_points_to_docs_and_health(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "service": "CyberParts API",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
+
+
 def test_health(client):
     response = client.get("/api/health")
 

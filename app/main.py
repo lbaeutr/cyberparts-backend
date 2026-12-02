@@ -51,6 +51,15 @@ app.include_router(users.router, prefix=settings.API_PREFIX)
 app.include_router(orders.router, prefix=settings.API_PREFIX)
 
 
+@app.get("/", tags=["Sistema"])
+def root() -> dict[str, str]:
+    return {
+        "service": settings.PROJECT_NAME,
+        "docs": "/docs",
+        "health": "/api/health",
+    }
+
+
 @app.get("/api/health", tags=["Sistema"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.PROJECT_NAME}
