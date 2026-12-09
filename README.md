@@ -10,8 +10,9 @@ monorepo y se publican con `scripts/push-deploy.sh`.
 
 El servicio y la base de datos se definen en `render.yaml` (Blueprint), en la región
 `frankfurt`. `DATABASE_URL` se inyecta automáticamente desde el recurso
-`cyberparts-db` (`fromDatabase`); la aplicación acepta `postgres://` o `postgresql://` y la
-normaliza a `postgresql+psycopg://`.
+`cyberparts-db-2` (`fromDatabase`); la aplicación acepta `postgres://` o `postgresql://` y la
+normaliza a `postgresql+psycopg://`. La BD free se recrea cambiando el nombre del recurso
+(`cyberparts-db-3`, etc.) y sincronizando el Blueprint.
 
 Variables manuales:
 
