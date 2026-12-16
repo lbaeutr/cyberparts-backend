@@ -1,11 +1,13 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SECRET_KEY = "change-me-in-production-please-use-a-long-random-string"
 DEFAULT_ADMIN_PASSWORD = "Admin123!"
+CAPACITOR_ORIGINS = ("https://localhost", "capacitor://localhost")
 
 
 class Settings(BaseSettings):
@@ -27,7 +29,11 @@ class Settings(BaseSettings):
 
     RATE_LIMIT_ENABLED: bool = True
 
-    CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        *CAPACITOR_ORIGINS,
+    ]
 
     REFRESH_COOKIE_NAME: str = "refresh_token"
     COOKIE_SECURE: bool = False
@@ -43,6 +49,7 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""
     GITHUB_REDIRECT_URI: str = "http://localhost:8000/api/auth/oauth/github/callback"
+    MOBILE_OAUTH_REDIRECT_URI: str = "cyberparts://oauth/callback"
     GITHUB_OAUTH_SCOPES: str = "read:user user:email"
     OAUTH_STATE_COOKIE_NAME: str = "oauth_state"
     OAUTH_STATE_TTL_SECONDS: int = 600
@@ -55,6 +62,26 @@ class Settings(BaseSettings):
     @property
     def frontend_base_url(self) -> str:
         return self.FRONTEND_URL.rstrip("/")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return list(dict.fromkeys([*self.CORS_ORIGINS, *CAPACITOR_ORIGINS]))
+
+    @field_validator("MOBILE_OAUTH_REDIRECT_URI")
+    @classmethod
+    def _validate_mobile_oauth_redirect(cls, value: str) -> str:
+        parts = urlparse(value)
+        if (
+            parts.scheme != "cyberparts"
+            or parts.netloc != "oauth"
+            or parts.path != "/callback"
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(
+                "MOBILE_OAUTH_REDIRECT_URI debe ser cyberparts://oauth/callback"
+            )
+        return value
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

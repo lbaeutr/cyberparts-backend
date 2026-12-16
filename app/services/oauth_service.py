@@ -54,6 +54,7 @@ class OAuthState:
     verifier: str
     mode: str
     user_id: int | None = None
+    mobile: bool = False
 
 
 def _code_challenge(verifier: str) -> str:
@@ -66,7 +67,7 @@ def _hash_code(raw_code: str) -> str:
 
 
 def build_authorization(
-    mode: str = "login", user_id: int | None = None
+    mode: str = "login", user_id: int | None = None, mobile: bool = False
 ) -> tuple[str, str]:
     if not settings.github_oauth_configured:
         raise OAuthFlowError("not_configured")
@@ -83,6 +84,7 @@ def build_authorization(
         "nonce": state,
         "verifier": verifier,
         "mode": mode,
+        "mobile": mobile,
         "iat": now,
         "exp": now + timedelta(seconds=settings.OAUTH_STATE_TTL_SECONDS),
     }
@@ -139,6 +141,7 @@ def validate_state(state: str | None, state_cookie: str | None) -> OAuthState:
         verifier=verifier,
         mode=mode,
         user_id=user_id if isinstance(user_id, int) else None,
+        mobile=payload.get("mobile") is True,
     )
 
 

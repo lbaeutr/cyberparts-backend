@@ -32,7 +32,7 @@ services:
       - key: RATE_LIMIT_ENABLED
         value: "true"
       - key: CORS_ORIGINS
-        value: '["https://cyberparts-lbaeutr-web.onrender.com"]'
+        value: '["https://cyberparts-lbaeutr-web.onrender.com", "https://localhost", "capacitor://localhost"]'
       - key: FRONTEND_URL
         value: https://cyberparts-lbaeutr-web.onrender.com
       - key: ADMIN_USERNAME

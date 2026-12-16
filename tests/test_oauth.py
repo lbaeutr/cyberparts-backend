@@ -27,6 +27,18 @@ def _start(client):
     return response, params, client.cookies.get(settings.OAUTH_STATE_COOKIE_NAME)
 
 
+def _start_mobile(client):
+    response = client.get(
+        "/api/auth/oauth/github/start",
+        params={"mobile": "true"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302, response.text
+    location = response.headers["location"]
+    params = parse_qs(urlparse(location).query)
+    return response, params, client.cookies.get(settings.OAUTH_STATE_COOKIE_NAME)
+
+
 def _callback(client, state: str, code: str | None = "github-code"):
     params = {"state": state}
     if code is not None:
@@ -94,6 +106,7 @@ def test_start_redirects_to_github_with_pkce_and_state_cookie(client):
     )
     assert payload["type"] == "oauth_state"
     assert payload["mode"] == "login"
+    assert payload["mobile"] is False
     assert payload["nonce"] == params["state"][0]
     digest = hashlib.sha256(payload["verifier"].encode("ascii")).digest()
     expected = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
@@ -103,6 +116,63 @@ def test_start_redirects_to_github_with_pkce_and_state_cookie(client):
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
     assert f"path={settings.API_PREFIX}/auth/oauth" in cookie
+
+
+def test_start_mobile_marks_state_for_app_redirect(client):
+    _, params, state_cookie = _start_mobile(client)
+
+    payload = jwt.decode(
+        state_cookie, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+    )
+    assert payload["type"] == "oauth_state"
+    assert payload["mode"] == "login"
+    assert payload["mobile"] is True
+    assert payload["nonce"] == params["state"][0]
+
+
+def test_start_mobile_without_configuration_returns_deeplink_error(client, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "")
+
+    response = client.get(
+        "/api/auth/oauth/github/start",
+        params={"mobile": "true"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    location = response.headers["location"]
+    assert location.startswith("cyberparts://oauth/callback?")
+    assert _redirect_params(response)["error"] == ["not_configured"]
+
+
+def test_callback_mobile_access_denied_returns_to_app(client):
+    _, params, _ = _start_mobile(client)
+
+    response = client.get(
+        "/api/auth/oauth/github/callback",
+        params={"state": params["state"][0], "error": "access_denied"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("cyberparts://oauth/callback?")
+    assert _redirect_params(response)["error"] == ["access_denied"]
+
+
+@respx.mock
+def test_mobile_callback_redirects_to_deep_link_with_exchange_code(client, db):
+    _mock_github()
+    _, params, _ = _start_mobile(client)
+
+    response = _callback(client, params["state"][0])
+
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("cyberparts://oauth/callback?")
+    assert "code" in _redirect_params(response)
+    assert "error" not in _redirect_params(response)
+    db.expire_all()
+    assert db.scalar(select(User).where(User.email == GITHUB_EMAIL)) is not None
 
 
 def test_start_without_configuration_returns_frontend_error(client, monkeypatch):

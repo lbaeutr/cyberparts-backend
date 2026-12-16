@@ -82,3 +82,23 @@ def test_frontend_base_url_has_no_trailing_slash():
     settings = Settings(FRONTEND_URL="http://frontend.test/")
 
     assert settings.frontend_base_url == "http://frontend.test"
+
+
+@pytest.mark.parametrize(
+    "redirect_uri",
+    [
+        "https://evil.example/oauth/callback",
+        "cyberparts://evil/callback",
+        "cyberparts://oauth/other",
+        "cyberparts://oauth/callback?next=https://evil.example",
+    ],
+)
+def test_mobile_oauth_redirect_uri_is_restricted_to_app_deeplink(redirect_uri):
+    with pytest.raises(ValidationError):
+        Settings(MOBILE_OAUTH_REDIRECT_URI=redirect_uri)
+
+
+def test_mobile_oauth_redirect_uri_accepts_app_deeplink():
+    settings = Settings(MOBILE_OAUTH_REDIRECT_URI="cyberparts://oauth/callback")
+
+    assert settings.MOBILE_OAUTH_REDIRECT_URI == "cyberparts://oauth/callback"

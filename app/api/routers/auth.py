@@ -33,7 +33,7 @@ from app.schemas.auth import (
 from app.schemas.user import UserRead, UserRegister
 from app.services import auth_service, oauth_service
 from app.services.errors import BadRequestError, UnauthorizedError
-from app.services.oauth_service import OAuthFlowError
+from app.services.oauth_service import OAuthFlowError, OAuthState
 from app.services.token_service import (
     issue_refresh_token,
     revoke_refresh_token,
@@ -94,6 +94,25 @@ def _redirect_frontend(path: str, params: dict[str, str]) -> RedirectResponse:
     return response
 
 
+def _redirect_mobile(params: dict[str, str]) -> RedirectResponse:
+    base = settings.MOBILE_OAUTH_REDIRECT_URI
+    separator = "&" if "?" in base else "?"
+    response = RedirectResponse(
+        f"{base}{separator}{urlencode(params)}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    _delete_oauth_state_cookie(response)
+    return response
+
+
+def _redirect_login(
+    params: dict[str, str], mobile: bool = False
+) -> RedirectResponse:
+    if mobile:
+        return _redirect_mobile(params)
+    return _redirect_frontend("/oauth/callback", params)
+
+
 def _set_oauth_state_cookie(response: Response, value: str) -> None:
     response.set_cookie(
         key=settings.OAUTH_STATE_COOKIE_NAME,
@@ -107,12 +126,12 @@ def _set_oauth_state_cookie(response: Response, value: str) -> None:
 
 
 @router.get("/oauth/github/start")
-def github_start(request: Request) -> RedirectResponse:
+def github_start(request: Request, mobile: bool = False) -> RedirectResponse:
     enforce(request, "oauth-start", OAUTH_START)
     try:
-        authorize_url, state_cookie = oauth_service.build_authorization()
+        authorize_url, state_cookie = oauth_service.build_authorization(mobile=mobile)
     except OAuthFlowError as exc:
-        return _redirect_frontend("/oauth/callback", {"error": exc.code})
+        return _redirect_login({"error": exc.code}, mobile=mobile)
 
     response = RedirectResponse(authorize_url, status_code=status.HTTP_302_FOUND)
     _set_oauth_state_cookie(response, state_cookie)
@@ -153,11 +172,19 @@ def github_callback(
     enforce(request, "oauth-callback", OAUTH_CALLBACK)
     if error:
         code_name = "access_denied" if error == "access_denied" else "oauth_unavailable"
-        if _is_link_state(state, state_cookie):
+        pending_state = _optional_state(state, state_cookie)
+        if pending_state and pending_state.mode == "link":
             return _redirect_frontend("/perfil", {"oauth_error": code_name})
-        return _redirect_frontend("/oauth/callback", {"error": code_name})
+        return _redirect_login(
+            {"error": code_name},
+            mobile=bool(pending_state and pending_state.mobile),
+        )
     if not code or not state:
-        return _redirect_frontend("/oauth/callback", {"error": "invalid_request"})
+        pending_state = _optional_state(state, state_cookie)
+        return _redirect_login(
+            {"error": "invalid_request"},
+            mobile=bool(pending_state and pending_state.mobile),
+        )
 
     try:
         oauth_state = oauth_service.validate_state(state, state_cookie)
@@ -177,25 +204,28 @@ def github_callback(
             return _redirect_frontend("/perfil", {"oauth_error": "oauth_unavailable"})
         return _redirect_frontend("/perfil", {"oauth": "linked"})
 
+    def redirect_login(params: dict[str, str]) -> RedirectResponse:
+        return _redirect_login(params, mobile=oauth_state.mobile)
+
     try:
         user = oauth_service.authenticate_github(db, code, oauth_state.verifier)
         exchange_code = oauth_service.issue_exchange_code(db, user)
     except OAuthFlowError as exc:
-        return _redirect_frontend("/oauth/callback", {"error": exc.code})
+        return redirect_login({"error": exc.code})
     except Exception:
         logger.exception("Fallo inesperado en el callback de GitHub")
-        return _redirect_frontend("/oauth/callback", {"error": "oauth_unavailable"})
+        return redirect_login({"error": "oauth_unavailable"})
 
-    return _redirect_frontend("/oauth/callback", {"code": exchange_code})
+    return redirect_login({"code": exchange_code})
 
 
-def _is_link_state(state: str | None, state_cookie: str | None) -> bool:
+def _optional_state(state: str | None, state_cookie: str | None) -> OAuthState | None:
     if not state or not state_cookie:
-        return False
+        return None
     try:
-        return oauth_service.validate_state(state, state_cookie).mode == "link"
+        return oauth_service.validate_state(state, state_cookie)
     except OAuthFlowError:
-        return False
+        return None
 
 
 @router.get("/oauth/accounts", response_model=OAuthAccountsRead)
